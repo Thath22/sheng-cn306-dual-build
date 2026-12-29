@@ -188,7 +188,48 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup unifdef zstd openssl@3 glslang
+          set -euo pipefail
+          export HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 HOMEBREW_NO_INSTALL_FROM_API_FALLBACK=1
+          for x in ninja pkgconf cmake zstd rustup; do command -v "$x"; done
+          test -x "$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$(brew --prefix llvm@20)/bin/clang"
+          brew install --force-bottle dtc unifdef bison lld@20
+          for pair in llvm lld; do
+            pinned="$(brew --prefix "$pair@20")"
+            prefix="$(brew --prefix "$pair")"
+            if ! test -e "$prefix"; then ln -s "$pinned" "$prefix"; fi
+            test "$prefix" -ef "$pinned"
+          done
+          "$(brew --prefix llvm)/bin/clang" --version
+          "$(brew --prefix lld)/bin/lld-link" --version
+          (
+            cd "$RUNNER_TEMP"
+            curl -q --noproxy '*' -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o mtools.tar.gz https://ftp.gnu.org/gnu/mtools/mtools-4.0.51.tar.gz
+            echo '368d0b601724513f14feed232c4deba0cf24167fdab58dd5eb3f5938e42fb817  mtools.tar.gz' | shasum -a 256 -c -
+            tar -xzf mtools.tar.gz
+            cd mtools-4.0.51
+            ./configure --prefix="$RUNNER_TEMP/gnu" --disable-debug --without-x LIBS=-liconv
+            make -j3
+            make install
+          )
+          export PATH="$RUNNER_TEMP/gnu/bin:$PATH"
+          echo "$RUNNER_TEMP/gnu/bin" >> "$GITHUB_PATH"
+          (
+            cd "$RUNNER_TEMP/host-bin"
+            curl -q --noproxy '*' -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o shaders.tar.gz https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-macos-universal-release.tar.gz
+            echo 'acda3719606175cb4617ef6b510ddf5048d46b9106c7c4482c377b176cb43972  shaders.tar.gz' | shasum -a 256 -c -
+            python3 -I -B - <<'SHADERS'
+          import tarfile,shutil
+          from pathlib import Path
+          with tarfile.open('shaders.tar.gz') as tf:
+              binary=next(m for m in tf if m.isfile() and Path(m.name).name in ('glslang','glslangValidator'))
+              with tf.extractfile(binary) as src, open('glslang','xb') as dst:
+                  shutil.copyfileobj(src,dst)
+          SHADERS
+            chmod 755 glslang
+            ln -s glslang glslangValidator
+            ./glslangValidator --version
+          )
           LLVM_PREFIX=$(brew --prefix llvm)
           LLD_PREFIX=$(brew --prefix lld)
           BISON_PREFIX=$(brew --prefix bison)
