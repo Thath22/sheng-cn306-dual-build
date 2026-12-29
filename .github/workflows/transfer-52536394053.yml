@@ -12,7 +12,6 @@ jobs:
     timeout-minutes: 25
     env:
       NO_PROXY: '*'
-      no_proxy: '*'
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +37,7 @@ jobs:
           DIGEST: ${{ matrix.digest }}
         run: |
           set -euo pipefail
+          export no_proxy="$NO_PROXY"
           cd "$RUNNER_TEMP"
           gh api "repos/Thath22/sheng-cn306-dual-build/actions/artifacts/$PART/zip" > source.zip
           test "$(stat -c %s source.zip)" = 3221226038
