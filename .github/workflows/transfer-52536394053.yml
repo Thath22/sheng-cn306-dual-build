@@ -42,8 +42,8 @@ jobs:
           gh api "repos/Thath22/sheng-cn306-dual-build/actions/artifacts/$PART/zip" > source.zip
           test "$(stat -c %s source.zip)" = 3221226038
           echo "$DIGEST  source.zip" | sha256sum --check
-          split --numeric-suffixes=0 -a 1 --bytes=402653254 source.zip piece-
-          test "$(stat -c %s piece-7)" = 402653260
+          split --numeric-suffixes=0 -a 1 --bytes=402653255 source.zip piece-
+          test "$(stat -c %s piece-7)" = 402653253
           cat piece-[0-7] | sha256sum | grep -F "$DIGEST"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
