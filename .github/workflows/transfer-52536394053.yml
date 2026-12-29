@@ -1,0 +1,103 @@
+name: Transfer encrypted run 52536394053 in smaller archives
+'on':
+  push:
+    branches: ['main']
+    paths: ['.github/workflows/transfer-52536394053.yml']
+permissions:
+  actions: read
+jobs:
+  transfer:
+    if: github.event_name == 'push' && github.event.repository.visibility == 'public' && github.event.repository.private == false && github.run_attempt == '1' && github.repository == 'Thath22/sheng-cn306-dual-build' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NO_PROXY: '*'
+      no_proxy: '*'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: system-00
+            artifact: '18160570328'
+            digest: '7fb2e0e3fa4289c4f7f258dff62e50c05a0e8accc8e5b2409b587ccfe52372db'
+          - name: system-01
+            artifact: '18159748174'
+            digest: '4602d8e4e5b3119352366ec6bcd513189a2d71cf09d13fd60ccc618310e6072f'
+          - name: system-02
+            artifact: '18161005489'
+            digest: '426b61e3bac9303e4bec7b1a5a5d586dedf8dc62847b5317e6c2ea36b1b4eb25'
+          - name: system-03
+            artifact: '18158678987'
+            digest: '1ecd01a7813379350e24d1326ba1fc61d6ee1955bbd9546cfa35dc0054dc2267'
+    steps:
+      - name: Retrieve only the encrypted ZIP. Validate it against the build digest before splitting.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.artifact }}
+          DIGEST: ${{ matrix.digest }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/Thath22/sheng-cn306-dual-build/actions/artifacts/$PART/zip" > source.zip
+          test "$(stat -c %s source.zip)" = 3221226038
+          echo "$DIGEST  source.zip" | sha256sum --check
+          split --numeric-suffixes=0 -a 1 --bytes=402653254 source.zip piece-
+          test "$(stat -c %s piece-7)" = 402653260
+          cat piece-[0-7] | sha256sum | grep -F "$DIGEST"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-0
+          path: ${{ runner.temp }}/piece-0
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-1
+          path: ${{ runner.temp }}/piece-1
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-2
+          path: ${{ runner.temp }}/piece-2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-3
+          path: ${{ runner.temp }}/piece-3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-4
+          path: ${{ runner.temp }}/piece-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-5
+          path: ${{ runner.temp }}/piece-5
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-6
+          path: ${{ runner.temp }}/piece-6
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-7
+          path: ${{ runner.temp }}/piece-7
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
