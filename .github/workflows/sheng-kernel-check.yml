@@ -9,7 +9,7 @@ jobs:
   kernel:
     if: github.event_name == 'push' && github.event.repository.visibility == 'public' && github.event.repository.private == false && github.run_attempt == '1' && github.repository == 'Thath22/sheng-cn306-dual-build' && github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 32
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
