@@ -42,16 +42,16 @@ def main():
     src=out/'userdata'
     if sys.argv[1]=='root':
         image=src/'userdata-root.img'
-        assert 14<<30<image.stat().st_size<19<<30
-        with subprocess.Popen(['zstd','-q','-T2','-3','-c',str(image)],stdout=subprocess.PIPE) as proc:
-            for i in range(8):
-                name='system-%02d'%i
-                r=wrap(name,proc.stdout,store,recipient,3<<30)
-                if not r:break
-                meta['parts'][name]=r
-                print('Encrypted system block',i,flush=True)
-            if proc.stdout.read(1) or proc.wait():raise SystemExit('Root compression failed')
-        assert len(meta['parts'])>1
+        # The three unmodified volumes and their hashes are already on the PC.
+        # root62.py has just checked the complete image against fresh policies.
+        root=json.loads((src/'userdata-root.json').read_bytes())
+        assert root['host_readback'] is True and root['image_bytes']==image.stat().st_size==17507024896
+        assert root['image_sha256']=='ec7039b0c6effc8f0d0943ffba25b90f8fde5aab9ce0dedc446bea4872fdcb7e'
+        assert image.resolve().parent==src and not image.is_symlink()
+        with image.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()==root['image_sha256']
+        meta.update(root_sha256=root['image_sha256'],reuse_verified_root=True,
+                    core='114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197',native_metal='2ff51c48d99817a3ae586108388e8a3af4cd219b',qcom_iris='3944d594347d39c4723e6fb41ac37018483e13e5')
+        print('Exact 26C62 root match. Only the fresh payload and verification records need transfer.')
         (src/'pieces.json').write_text(json.dumps(meta))
         assert image.resolve().parent==src and not image.is_symlink()
         image.unlink()
@@ -63,10 +63,10 @@ def main():
     img=out/'payload/payload.img'
     assert img.stat().st_size in (256<<20,512<<20)
     report=json.loads((src/'pieces.json').read_bytes())
-    report.update(profile='macos-27.3-26C62',base='v1.1.1',ram=12,data_gib=210,hardware_tested=False,
+    report.update(profile='macos-27.3-26C62',base='v1.1.2',ram=12,data_gib=210,hardware_tested=False,
                   sheng_dpu9_frontend=True,display_kernelcache=display['kernelcache_sha256'],
                   display_archive=display.get('archive_sha256'),replace_temporary_template_locally=True,
-                  payload=hashlib.sha256(img.read_bytes()).hexdigest(),device='989cd27e39b52b74dad43d1f2b20541111d936ca',
+                  payload=hashlib.sha256(img.read_bytes()).hexdigest(),device='d08f67e108e3a123ad42b42c308fbc417da20951',
                   files={f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in
                          ['device/drivers/ShengUfs/RootLayout.h','device/board.toml','device/package/SourceStorage.cpp']})
     package=out/'verified-package.zip'

@@ -1,4 +1,4 @@
-name: sheng 26C62 v1.1.1 CN306 dual boot (12 GB)
+name: sheng 26C62 v1.1.2 CN306 dual boot (12 GB)
 'on':
   push:
     branches: ['main']
@@ -103,21 +103,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: UniXNU/UniXNU-sheng
-          ref: 989cd27e39b52b74dad43d1f2b20541111d936ca
+          ref: d08f67e108e3a123ad42b42c308fbc417da20951
           path: device
           persist-credentials: false
           submodules: recursive
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: UniXNU/UniXNU
-          ref: 8d507acef18c003e276199af3a72edecf27fa881
+          ref: 114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197
           path: UniXNU
           persist-credentials: false
           submodules: recursive
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: UniXNU/NativeMetal
-          ref: 46e522aa14d1ee44737b507b442fb0204e431352
+          ref: 2ff51c48d99817a3ae586108388e8a3af4cd219b
           path: NativeMetal
           persist-credentials: false
           submodules: false
@@ -158,9 +158,11 @@ jobs:
           fi
           python3 device/scripts/extract-files.py --device "$PWD/device"
           python3 device/scripts/extract-files.py --device "$PWD/device" --check
-      - name: Check the complete v1.1.1 device and kernel dependencies
+      - name: Check the complete v1.1.2 device and kernel dependencies
         run: |
           set -eu
+          test "$(git -C device/drivers/QcomIris rev-parse HEAD)" = "3944d594347d39c4723e6fb41ac37018483e13e5"
+          test "$(git -C UniXNU/drivers/NativeMetal rev-parse HEAD)" = "2ff51c48d99817a3ae586108388e8a3af4cd219b"
           test "$(git -C device/drivers/NativeTouchID rev-parse HEAD)" = 'efd6177d0dc3057c9be8e8e601cdad8f61c10648'
           test "$(git -C device/drivers/Ath12kWifi rev-parse HEAD)" = '247804bdb864f8ac7c7f3f105ed00954ebaae171'
           test "$(git -C device/drivers/QcomCamera rev-parse HEAD)" = '8d4d13150ff062154538525111593afec412b330'
@@ -388,91 +390,12 @@ jobs:
       - name: Upload encrypted unassembled release payload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: macos-26C62-v111-sheng-12-512-unassembled
+          name: macos-26C62-v112-sheng-12-512-unassembled
           path: sealed-output/payload.sealed
           retention-days: 1
           if-no-files-found: error
           compression-level: 0
 
-      - name: Upload sealed system-00
-        if: hashFiles('sealed-output/system-00.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-00
-          path: sealed-output/system-00.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload sealed system-01
-        if: hashFiles('sealed-output/system-01.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-01
-          path: sealed-output/system-01.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload sealed system-02
-        if: hashFiles('sealed-output/system-02.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-02
-          path: sealed-output/system-02.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload sealed system-03
-        if: hashFiles('sealed-output/system-03.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-03
-          path: sealed-output/system-03.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload sealed system-04
-        if: hashFiles('sealed-output/system-04.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-04
-          path: sealed-output/system-04.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload sealed system-05
-        if: hashFiles('sealed-output/system-05.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-05
-          path: sealed-output/system-05.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload sealed system-06
-        if: hashFiles('sealed-output/system-06.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-06
-          path: sealed-output/system-06.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload sealed system-07
-        if: hashFiles('sealed-output/system-07.sealed') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: macos-26C62-system-07
-          path: sealed-output/system-07.sealed
-          retention-days: 1
-          if-no-files-found: error
-          compression-level: 0
 # License for adapted build steps and source excerpts
 # Copyright (c) 2026, NativeKeyStoreEvents contributors. All rights reserved.
 # Copyright (c) 2026, UniXNU contributors. All rights reserved.

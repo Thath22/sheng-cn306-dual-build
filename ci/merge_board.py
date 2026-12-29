@@ -1,4 +1,4 @@
-"""Integrate the 26C62 sheng fixtures into the pinned v1.1.1 display frontend.
+"""Integrate the 26C62 sheng fixtures into the pinned v1.1.2 display frontend.
 
 Usage: python3 -I -B merge_board.py device
 The upstream checkout must contain the git object for PORT. Only board files are
@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tomllib
 
-OFFICIAL = '989cd27e39b52b74dad43d1f2b20541111d936ca'
+OFFICIAL = 'd08f67e108e3a123ad42b42c308fbc417da20951'
 PORT = 'c217ff6de75198f340306c83b7ed16a6473f8efb'  # myendless1/UniXNU-sheng, Dec 24
 KERNEL = '7e467fe71f477b9ccdb9aa6381f0531cf604d407d7df9cbdf69d4e95937b109e'
 OLD = 'macos-27.3-26C5035r'
@@ -29,7 +29,7 @@ def once(source, old, new):
     return source.replace(old, new, 1)
 
 
-# v1.1.1 uses seven IOSurface methods absent from the older Dec 24 fixture.
+# v1.1.2 uses seven IOSurface methods absent from the older Dec 24 fixture.
 # Resolve their actual addresses by the same exported names as gen-board-abi.py,
 # using only the release kernel collection already fetched by "unixnu release".
 # Do not copy addresses from another build. Check two shared symbols as anchors.
@@ -54,7 +54,7 @@ def sheng_release_surfaces(abi):
     if len(set(resolved.values())) != len(resolved):
         raise SystemExit('Display: aliased IOSurface exports')
     abi['bindings'].update(resolved)
-    print('Verified 26C62 IOSurface exports for the v1.1.1 display frontend')
+    print('Verified 26C62 IOSurface exports for the v1.1.2 display frontend')
 
 
 if BUILD == '26C62':
@@ -63,7 +63,7 @@ if BUILD == '26C62':
 
 
 def board(base, donor):
-    # Keep v1.1.1 kernel arguments, keybag, persistent identity, and menu.
+    # Keep v1.1.2 kernel arguments, keybag, persistent identity, and menu.
     # Import just the matched 26C62 runtime and UI offsets from the early port.
     marker = '["os_overrides"."' + OLD + '"."kernel"]'
     check(base.count(marker) == 1, 'no macOS section')
@@ -86,7 +86,7 @@ def board(base, donor):
 
 
 def display_abi(reference, release):
-    # Verify that v1.1.1's reviewed C++ declarations cover the same interface.
+    # Verify that v1.1.2's reviewed C++ declarations cover the same interface.
     slots = release['slots']
     check(len(slots) == 483 and [s[1] for s in slots] == [s[1] for s in reference['slots']],
           'display slot layout has changed')
@@ -162,7 +162,7 @@ def merge(device):
             compile(content, path, 'exec')
     for path, content in result.items():
         (device / path).write_bytes(content.encode())
-    print('sheng v1.1.1 + 26C62, 8 ABI fixtures, 483 display slots, default AKS preserved')
+    print('sheng v1.1.2 + 26C62, 8 ABI fixtures, 483 display slots, default AKS preserved')
     print('board.toml sha256:', hashlib.sha256(result['board.toml'].encode()).hexdigest())
 
 

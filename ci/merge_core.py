@@ -1,4 +1,4 @@
-"""Overlay the two 2026-12-24 macOS 26C62 changes on the official sheng v1.1.1 core.
+"""Overlay the two 2026-12-24 macOS 26C62 changes on the official sheng v1.1.2 core.
 
 python3 -I -B merge_core.py UniXNU core62
 Use clean Git checkouts, with core62 from myendless1/UniXNU. No fetch or builds.
@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tomllib
 
-OFFICIAL = '8d507acef18c003e276199af3a72edecf27fa881'
+OFFICIAL = '114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197'
 RELEASE = 'ad33eabe8170b01f1aa0ec8f97f1148fd88165c8'
 OLD = 'profiles/os/macos-27.3-26C5035r'
 NEW = 'profiles/os/macos-27.3-26C62'
@@ -70,7 +70,7 @@ def merge(dst, src):
     for name, data in scripts.items():
         compile(data, name, 'exec')
     # The 12/24 OS profile copied all 78 shared files from its then-current beta
-    # tree. Keep official v1.1.1 versions of those files, including its series.
+    # tree. Keep official v1.1.2 versions of those files, including its series.
     shutil.copytree(dst / OLD, dst / NEW)
     for name, data in {NEW + '/profile.toml': profile, ABI: abi, **scripts}.items():
         (dst / name).write_bytes(data)
