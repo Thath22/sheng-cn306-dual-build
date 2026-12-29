@@ -9,7 +9,7 @@ jobs:
   kernel:
     if: github.event_name == 'push' && github.event.repository.visibility == 'public' && github.event.repository.private == false && github.run_attempt == '1' && github.repository == 'Thath22/sheng-cn306-dual-build' && github.ref == 'refs/heads/main'
     runs-on: macos-26-intel
-    timeout-minutes: 105
+    timeout-minutes: 215
     defaults:
       run:
         shell: bash
@@ -193,7 +193,10 @@ jobs:
           for x in ninja pkgconf cmake zstd rustup; do command -v "$x"; done
           test -x "$(brew --prefix openssl@3)/bin/openssl"
           test -x "$(brew --prefix llvm@20)/bin/clang"
-          brew install --force-bottle dtc unifdef bison lld@20
+          brew install --force-bottle dtc unifdef bison
+          # The host already includes LLVM 20, CMake and zstd. Only add its
+          # matching binary linker. Validate it against the local libraries.
+          brew install --ignore-dependencies --force-bottle lld@20 || brew install --force-bottle lld@20
           for pair in llvm lld; do
             pinned="$(brew --prefix "$pair@20")"
             prefix="$(brew --prefix "$pair")"

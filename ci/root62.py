@@ -202,6 +202,49 @@ def check_root(image, metadata, public):
     return total
 
 
+def assemble_raw(ctx, userdata, paths):
+    """Feed the upstream packer the already extracted, validated whole-disk bytes.
+
+    These files are the outputs of disk_blocks(), not the original UDIF files.
+    Avoid attaching or interpreting a raw disk as a new container a second time.
+    Do not initiate a second connection to the restore server during assembly.
+    """
+    from unittest.mock import patch
+    require(tuple(paths) == tuple(VOLUMES), "cached volume order")
+    sizes = {path: path.stat().st_size for path in paths.values()}
+    components = {v[0]: paths[name] for name, v in VOLUMES.items()}
+    require(len(sizes) == len(components) == 3, "distinct raw images")
+
+    class CachedVolumes:
+        remote = True
+
+        def __init__(self, selected):
+            require(selected is ctx, "wrong build context")
+
+        def member(self, component):
+            return components[component].name
+
+        def disk_image(self, component):
+            return components[component]
+
+    def read_raw(path, length):
+        name = next(n for n in paths if paths[n] == path)
+        require(length == sizes[path] and not path.is_symlink(), "raw layout changed")
+        print("Packing verified window", name, length, file=sys.stderr, flush=True)
+        h = hashlib.sha256()
+        with path.open('rb') as f:
+            for buf in iter(lambda: f.read(8 * MIB), b''):
+                h.update(buf)
+                yield buf
+            require(f.tell() == length and h.hexdigest() == VOLUMES[name][2], "changed input " + name)
+
+    with (patch.object(userdata, 'Ipsw', CachedVolumes),
+          patch.object(userdata, 'image_size', sizes.__getitem__),
+          patch.object(userdata, 'disk_blocks', read_raw),
+          open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink)):
+        return userdata.build(ctx)
+
+
 def main():
     root = Path.cwd().resolve()
     require(os.environ.get("GITHUB_ACTIONS") == "true" and platform.system() == "Darwin"
@@ -236,8 +279,8 @@ def main():
     ctx.args.object = [f"{name}.vroot={path}" for name, path in tables.items()]
     # Upstream logs its generic single-system command. Never publish that command here.
     print("Assembling the six verified objects", flush=True)
-    with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink):
-        result = userdata.build(ctx)
+    result = assemble_raw(ctx, userdata, paths)
+    print("Six objects packed. Verifying layout and hashes", flush=True)
     require(result == image and check_root(image, metadata, public) == size, "verified output")
     print("Verified 26C62 SHNGROOT v2, 3 windows and 3 tables,", size, "bytes", flush=True)
 
