@@ -1,4 +1,4 @@
-name: sheng CN306 dedicated storage build (12 GB)
+name: sheng v1.1.0 CN306 dual boot (12 GB)
 'on':
   push:
     branches: ['main']
@@ -19,7 +19,7 @@ jobs:
       UNIXNU_PAGE_SIZE: '16384'
       UNIXNU_GPU_BACKEND: native
       SHENG_RAM_GB: '12'
-      UNIXNU_FIRMWARE_DEFINES: 'SHENG_RAM_GB=12'
+      UNIXNU_REQUIRE_FINGERPRINT_TA: '1'
       WORK_DIR: UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos
     steps:
       - name: Verify host
@@ -27,21 +27,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU-sheng
-          ref: 4cc1f37b9bced1ab70f0079b0ad212f45c7523c2
+          ref: f9d82c2b3be6e389939aa3fb9094ac328827cbf7
           path: device
           persist-credentials: false
           submodules: recursive
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU
-          ref: e839161d2405ef2fcb4bea26ba72e6203aabc1bf
+          ref: 45d3308c932cc32ee3b604900ed4e347a4ba59d1
           path: UniXNU
           persist-credentials: false
           submodules: recursive
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/NativeMetal
-          ref: 6e484f522ef620d1fa93a58a32f3f27ea054b43e
+          ref: 19d7e705ad716b3659908a7bc2eb7536de0b65e0
           path: NativeMetal
           persist-credentials: false
           submodules: false
@@ -61,15 +61,16 @@ jobs:
           fi
           python3 device/scripts/extract-files.py --device "$PWD/device"
           python3 device/scripts/extract-files.py --device "$PWD/device" --check
-      - name: Check out upstream AppleKeyStoreState 25b0619
+      - name: Check the complete v1.1.0 device and kernel dependencies
         run: |
           set -eu
-          driver=UniXNU/drivers/AppleKeyStoreState
-          test "$(git -C "$driver" rev-parse HEAD)" = "2051df32d057e101848fee7ed94020df1ddce129"
-          git -C "$driver" fetch --no-tags --depth=1 origin 25b0619fcd700be9e3d0289c7a6b7404a6f69df5
-          git -C "$driver" checkout --detach 25b0619fcd700be9e3d0289c7a6b7404a6f69df5
-          test "$(git -C "$driver" rev-parse HEAD)" = '25b0619fcd700be9e3d0289c7a6b7404a6f69df5'
-          git -C UniXNU add -- drivers/AppleKeyStoreState
+          test "$(git -C device/drivers/NativeTouchID rev-parse HEAD)" = 'efd6177d0dc3057c9be8e8e601cdad8f61c10648'
+          test "$(git -C device/drivers/Ath12kWifi rev-parse HEAD)" = '247804bdb864f8ac7c7f3f105ed00954ebaae171'
+          test "$(git -C device/drivers/QcomCamera rev-parse HEAD)" = '8d4d13150ff062154538525111593afec412b330'
+          test "$(git -C UniXNU/drivers/AppleKeyStoreState rev-parse HEAD)" = '25b0619fcd700be9e3d0289c7a6b7404a6f69df5'
+          test "$(git -C UniXNU/drivers/RamBlock rev-parse HEAD)" = '847e7207056bd9d2b93543b43cc272fdf6ebf57d'
+          test "$(git -C device/drivers/ShengUfs rev-parse HEAD)" = 'd9cdb02ce0f9a601224612cbbc791dc71c101801'
+          grep -q 'e595ea04228e89752c1081a75bdcdbc513c473d9' device/unixnu.lock
       - name: select Xcode
         run: |
           XCODE_DEV=""
@@ -141,7 +142,7 @@ jobs:
           import hashlib,subprocess
           assert subprocess.check_output(['git','-C','device/drivers/ShengUfs','rev-parse','HEAD'],text=True).strip()=='d9cdb02ce0f9a601224612cbbc791dc71c101801'
           def digest(x):return hashlib.sha256(x).hexdigest()
-          for name,(before,edits,after) in {'device/board.toml': ('e52c59548d0b791006b98d06860754c78d563582675cb22e31348a816250940b', [('"first_lba" = 3094592\n"last_lba" = 64007162\n', '"first_lba" = 66456320\n"last_lba" = 128584698\n')], 'ad96cb30d18bd2b2e40d7942161b23dd23e6eb3e1704f0b5252ef8d0f390c913'), 'device/package/SourceStorage.cpp': ('1e511e465830b835ae8d8bced0e1a64480fb97943f5b1616a159b9e6cdafb61d', [('  if (!native_ufs_part_find("userdata", &lun, &part, &partBlocks)) { printf("ufsbench: no userdata\\n"); return; }\n', '  if (!native_ufs_part_find("macos", &lun, &part, &partBlocks)) { printf("ufsbench: no macos\\n"); return; }\n'), ('  printf("ufsbench userdata lun=%u first=%llu blocks=%llu region=%llu+%llu\\n", lun, (unsigned long long)part,\n', '  printf("ufsbench macos lun=%u first=%llu blocks=%llu region=%llu+%llu\\n", lun, (unsigned long long)part,\n')], '4c1e24c4d406c840e7448d4a6b8a4654a54cf9c20d27f27d7f31b452663eb46a'), 'device/drivers/ShengUfs/RootLayout.h': ('a188e7886917d5b8e02f6e7dbab648f5b6ca798584557f1216f5abfcdde67ea9', [('  static const char wanted[] = "userdata";\n  bool found = false;\n  for (uint32_t index = 0; index < count; index++) {\n    const uint8_t *entry = gScratch + index * 128;\n    if (!rootEntryUsed (entry)) continue;\n    uint64_t entryFirst = le64 (entry + 32), entryLast = le64 (entry + 40);\n    if (entryFirst < first || entryLast < entryFirst || entryLast > last) {\n      *why = "GPT partition bounds";\n      return false;\n    }\n    for (uint32_t prior = 0; prior < index; ++prior) {\n      const uint8_t *other = gScratch + prior * 128;\n      if (rootEntryUsed (other) && entryFirst <= le64 (other + 40) && le64 (other + 32) <= entryLast) {\n        *why = "GPT partition overlap";\n        return false;\n      }\n    }\n    bool match = true;\n    for (unsigned c = 0; c < sizeof (wanted); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {\n        match = false;\n        break;\n      }\n    }\n    if (match) {\n      if (found) {\n        *why = "duplicate userdata partition";\n        return false;\n      }\n      layout->userdataFirst = le64 (entry + 32);\n      layout->userdataLast = le64 (entry + 40);\n      found = true;\n    }\n  }\n  if (!found || layout->userdataLast < layout->userdataFirst) {\n    *why = "no userdata partition";\n    return false;\n  }\n', '  static const char wantedMacos[] = "macos";\n  static const char wantedUserdata[] = "userdata";\n  bool foundMacos = false, foundUserdata = false;\n  uint64_t macosFirst = 0, macosLast = 0;\n  for (uint32_t index = 0; index < count; index++) {\n    const uint8_t *entry = gScratch + index * 128;\n    if (!rootEntryUsed (entry)) continue;\n    uint64_t entryFirst = le64 (entry + 32), entryLast = le64 (entry + 40);\n    if (entryFirst < first || entryLast < entryFirst || entryLast > last) {\n      *why = "GPT partition bounds";\n      return false;\n    }\n    for (uint32_t prior = 0; prior < index; ++prior) {\n      const uint8_t *other = gScratch + prior * 128;\n      if (rootEntryUsed (other) && entryFirst <= le64 (other + 40) && le64 (other + 32) <= entryLast) {\n        *why = "GPT partition overlap";\n        return false;\n      }\n    }\n    bool matchMacos = true, matchUserdata = true;\n    for (unsigned c = 0; c < sizeof (wantedMacos); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedMacos[c]) || entry[57 + 2 * c] != 0) {\n        matchMacos = false;\n        break;\n      }\n    }\n    for (unsigned c = 0; c < sizeof (wantedUserdata); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedUserdata[c]) || entry[57 + 2 * c] != 0) {\n        matchUserdata = false;\n        break;\n      }\n    }\n    if (matchMacos) {\n      if (foundMacos) {\n        *why = "duplicate macos partition";\n        return false;\n      }\n      macosFirst = entryFirst;\n      macosLast = entryLast;\n      foundMacos = true;\n    }\n    if (matchUserdata) {\n      if (foundUserdata) {\n        *why = "duplicate userdata partition";\n        return false;\n      }\n      foundUserdata = true;\n    }\n  }\n  if (!foundMacos || !foundUserdata) {\n    *why = "dedicated macos and Android userdata required";\n    return false;\n  }\n  layout->userdataFirst = macosFirst;\n  layout->userdataLast = macosLast;\n  if (layout->userdataLast < layout->userdataFirst) {\n    *why = "invalid root partition range";\n    return false;\n  }\n')], '2f3ad466e91e48e82235676316148fba0e7714de55f0729099d71a22ea4a4b00')}.items():
+          for name,(before,edits,after) in {'device/board.toml': ('e52c59548d0b791006b98d06860754c78d563582675cb22e31348a816250940b', [('"first_lba" = 3094592\n"last_lba" = 64007162\n', '"first_lba" = 66456320\n"last_lba" = 128584696\n')], '2239600062611e7cc80a46ef364b76f376333e37d0f4d07607f76d7aa6a8e529'), 'device/package/SourceStorage.cpp': ('1e511e465830b835ae8d8bced0e1a64480fb97943f5b1616a159b9e6cdafb61d', [('  if (!native_ufs_part_find("userdata", &lun, &part, &partBlocks)) { printf("ufsbench: no userdata\\n"); return; }\n', '  if (!native_ufs_part_find("macos", &lun, &part, &partBlocks)) { printf("ufsbench: no macos\\n"); return; }\n'), ('  printf("ufsbench userdata lun=%u first=%llu blocks=%llu region=%llu+%llu\\n", lun, (unsigned long long)part,\n', '  printf("ufsbench macos lun=%u first=%llu blocks=%llu region=%llu+%llu\\n", lun, (unsigned long long)part,\n')], '4c1e24c4d406c840e7448d4a6b8a4654a54cf9c20d27f27d7f31b452663eb46a'), 'device/drivers/ShengUfs/RootLayout.h': ('a188e7886917d5b8e02f6e7dbab648f5b6ca798584557f1216f5abfcdde67ea9', [('  static const char wanted[] = "userdata";\n  bool found = false;\n  for (uint32_t index = 0; index < count; index++) {\n    const uint8_t *entry = gScratch + index * 128;\n    if (!rootEntryUsed (entry)) continue;\n    uint64_t entryFirst = le64 (entry + 32), entryLast = le64 (entry + 40);\n    if (entryFirst < first || entryLast < entryFirst || entryLast > last) {\n      *why = "GPT partition bounds";\n      return false;\n    }\n    for (uint32_t prior = 0; prior < index; ++prior) {\n      const uint8_t *other = gScratch + prior * 128;\n      if (rootEntryUsed (other) && entryFirst <= le64 (other + 40) && le64 (other + 32) <= entryLast) {\n        *why = "GPT partition overlap";\n        return false;\n      }\n    }\n    bool match = true;\n    for (unsigned c = 0; c < sizeof (wanted); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {\n        match = false;\n        break;\n      }\n    }\n    if (match) {\n      if (found) {\n        *why = "duplicate userdata partition";\n        return false;\n      }\n      layout->userdataFirst = le64 (entry + 32);\n      layout->userdataLast = le64 (entry + 40);\n      found = true;\n    }\n  }\n  if (!found || layout->userdataLast < layout->userdataFirst) {\n    *why = "no userdata partition";\n    return false;\n  }\n', '  static const char wantedMacos[] = "macos";\n  static const char wantedUserdata[] = "userdata";\n  bool foundMacos = false, foundUserdata = false;\n  uint64_t macosFirst = 0, macosLast = 0;\n  for (uint32_t index = 0; index < count; index++) {\n    const uint8_t *entry = gScratch + index * 128;\n    if (!rootEntryUsed (entry)) continue;\n    uint64_t entryFirst = le64 (entry + 32), entryLast = le64 (entry + 40);\n    if (entryFirst < first || entryLast < entryFirst || entryLast > last) {\n      *why = "GPT partition bounds";\n      return false;\n    }\n    for (uint32_t prior = 0; prior < index; ++prior) {\n      const uint8_t *other = gScratch + prior * 128;\n      if (rootEntryUsed (other) && entryFirst <= le64 (other + 40) && le64 (other + 32) <= entryLast) {\n        *why = "GPT partition overlap";\n        return false;\n      }\n    }\n    bool matchMacos = true, matchUserdata = true;\n    for (unsigned c = 0; c < sizeof (wantedMacos); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedMacos[c]) || entry[57 + 2 * c] != 0) {\n        matchMacos = false;\n        break;\n      }\n    }\n    for (unsigned c = 0; c < sizeof (wantedUserdata); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedUserdata[c]) || entry[57 + 2 * c] != 0) {\n        matchUserdata = false;\n        break;\n      }\n    }\n    if (matchMacos) {\n      if (foundMacos) {\n        *why = "duplicate macos partition";\n        return false;\n      }\n      macosFirst = entryFirst;\n      macosLast = entryLast;\n      foundMacos = true;\n    }\n    if (matchUserdata) {\n      if (foundUserdata) {\n        *why = "duplicate userdata partition";\n        return false;\n      }\n      foundUserdata = true;\n    }\n  }\n  if (!foundMacos || !foundUserdata) {\n    *why = "dedicated macos and Android userdata required";\n    return false;\n  }\n  layout->userdataFirst = macosFirst;\n  layout->userdataLast = macosLast;\n  if (layout->userdataLast < layout->userdataFirst) {\n    *why = "invalid root partition range";\n    return false;\n  }\n')], '2f3ad466e91e48e82235676316148fba0e7714de55f0729099d71a22ea4a4b00')}.items():
               path=Path(name)
               raw=path.read_bytes()
               assert digest(raw)==before
@@ -172,18 +173,24 @@ jobs:
           doc=tomllib.loads((root/'device/board.toml').read_text())
           p=doc['os_overrides']['macos-27.3-26C5035r']
           assert subprocess.check_output(['git','-C','UniXNU/drivers/RamBlock','rev-parse','HEAD'],text=True).strip()=='847e7207056bd9d2b93543b43cc272fdf6ebf57d'
-          assert doc['userdata']==dict(first_lba=66456320,last_lba=128584698,lba_bytes=4096)
+          assert doc['userdata']==dict(first_lba=66456320,last_lba=128584696,lba_bytes=4096)
           assert p['payload']['adt'].get('persistent_data',doc['payload']['adt']['persistent_data']) is True
           runtime=p['payload']['runtime']
           assert runtime['skip_setup'] is True and runtime['data_gib']==210
           assert runtime['data_seed_tool']=='scripts/make-macos-data-seed.py'
+          assert runtime['fingerprint'] is True and runtime['gpu_backend']=='native'
+          pins=tomllib.loads((root/'device/configs/companion-pins.toml').read_text())['companion']
+          for key,folder in [('unixnu','UniXNU'),('nativemetal','NativeMetal'),('uefi','uefi-sheng')]:
+              assert subprocess.check_output(['git','-C',folder,'rev-parse','HEAD'],text=True).strip()==pins[key]['commit']
+          hooks=(root/'device/package/KeyStoreProbe.cpp').read_text()
+          assert all(k in hooks for k in ['native_aks_caller_uid(', 'native_aks_per_user_enabled(', 'native_aks_caller_is_lastatus('])
           line=p['payload']['kernel_args']
-          assert all(s in line for s in ['log=1','data-persist=2','aks-keybag=1','native-ufs-root=1'])
+          assert all(s in line for s in ['fingerprint=1','aks-data-identity=1','log=1','data-persist=2','aks-keybag=1','native-ufs-root=1'])
           assert not any(a.startswith(('data-reset','setup=','autoreset','sheng-volatile-lab')) for a in line)
           assert (root/'UniXNU/profiles/os/macos-27.3-26C5035r/profile.toml').read_text().find('https://updates.cdn-apple.com/')!=-1
           assert Path('/usr/bin/sudo').is_file()
           print('Clean runner verified. Free GiB:',shutil.disk_usage(root).free//2**30,flush=True)
-          lab_pass=secrets.token_hex(8)
+          lab_pass='password'  # public upstream initial login, change locally at first sign-in
           print('::add-mask::'+lab_pass,flush=True)
           tmp=Path(os.environ['RUNNER_TEMP'])
           pub=tmp/'recipient.pub'
@@ -236,7 +243,7 @@ jobs:
           (directory/'envelope.oaep').write_bytes(sec)
           (directory/'payload.gz.aes').write_bytes(cipher)
           assert len(sec)==384 and len(cipher)>30<<20
-          report=dict(revision=os.environ['GITHUB_SHA'],profile='macos-27.3-26C5035r',ram=12,hardware_tested=False,bytes=len(data),payload=digest(data),ciphertext=digest(cipher),seed=digest((out/'runtime/data.dbr').read_bytes()),data_gib=210,files={f:digest(Path(f).read_bytes()) for f in ['device/drivers/ShengUfs/RootLayout.h','device/board.toml','device/package/SourceStorage.cpp']})
+          report=dict(release='v1.1.0',companion={k:v['commit'] for k,v in pins.items()},device='f9d82c2b3be6e389939aa3fb9094ac328827cbf7',submodules={"device/drivers/NativeTouchID":"efd6177d0dc3057c9be8e8e601cdad8f61c10648","device/drivers/Ath12kWifi":"247804bdb864f8ac7c7f3f105ed00954ebaae171","device/drivers/QcomCamera":"8d4d13150ff062154538525111593afec412b330","UniXNU/drivers/AppleKeyStoreState":"25b0619fcd700be9e3d0289c7a6b7404a6f69df5","UniXNU/drivers/RamBlock":"847e7207056bd9d2b93543b43cc272fdf6ebf57d","device/drivers/ShengUfs":"d9cdb02ce0f9a601224612cbbc791dc71c101801"},revision=os.environ['GITHUB_SHA'],profile='macos-27.3-26C5035r',ram=12,hardware_tested=False,bytes=len(data),payload=digest(data),ciphertext=digest(cipher),seed=digest((out/'runtime/data.dbr').read_bytes()),data_gib=210,files={f:digest(Path(f).read_bytes()) for f in ['device/drivers/ShengUfs/RootLayout.h','device/board.toml','device/package/SourceStorage.cpp']})
           (directory/'report.json').write_text(json.dumps(report,indent=2))
           assert {item.name for item in directory.iterdir()}=={'report.json','release-login.oaep','envelope.oaep','payload.gz.aes'}
           assert all(item.is_file() and not item.is_symlink() for item in directory.iterdir())
@@ -245,7 +252,7 @@ jobs:
       - name: Keep only sealed payload and checksums for one day
         uses: actions/upload-artifact@v4
         with:
-          name: sheng-12gb-cn306-dedicated-storage
+          name: sheng-v1.1.0-12gb-cn306-dedicated-storage
           path: |
             sealed-output/report.json
             sealed-output/envelope.oaep
