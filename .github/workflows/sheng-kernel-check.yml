@@ -19,7 +19,8 @@ jobs:
       UNIXNU_PAGE_SIZE: '16384'
       UNIXNU_GPU_BACKEND: native
       SHENG_RAM_GB: '12'
-      UNIXNU_REQUIRE_FINGERPRINT_TA: '1'
+      # The owner stages the two signed stock fingerprint files offline after the build.
+      UNIXNU_REQUIRE_FINGERPRINT_TA: '0'
       WORK_DIR: UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos
     steps:
       - name: Verify host
@@ -243,7 +244,7 @@ jobs:
           (directory/'envelope.oaep').write_bytes(sec)
           (directory/'payload.gz.aes').write_bytes(cipher)
           assert len(sec)==384 and len(cipher)>30<<20
-          report=dict(release='v1.1.0',companion={k:v['commit'] for k,v in pins.items()},device='f9d82c2b3be6e389939aa3fb9094ac328827cbf7',submodules={"device/drivers/NativeTouchID":"efd6177d0dc3057c9be8e8e601cdad8f61c10648","device/drivers/Ath12kWifi":"247804bdb864f8ac7c7f3f105ed00954ebaae171","device/drivers/QcomCamera":"8d4d13150ff062154538525111593afec412b330","UniXNU/drivers/AppleKeyStoreState":"25b0619fcd700be9e3d0289c7a6b7404a6f69df5","UniXNU/drivers/RamBlock":"847e7207056bd9d2b93543b43cc272fdf6ebf57d","device/drivers/ShengUfs":"d9cdb02ce0f9a601224612cbbc791dc71c101801"},revision=os.environ['GITHUB_SHA'],profile='macos-27.3-26C5035r',ram=12,hardware_tested=False,bytes=len(data),payload=digest(data),ciphertext=digest(cipher),seed=digest((out/'runtime/data.dbr').read_bytes()),data_gib=210,files={f:digest(Path(f).read_bytes()) for f in ['device/drivers/ShengUfs/RootLayout.h','device/board.toml','device/package/SourceStorage.cpp']})
+          report=dict(release='v1.1.0',stock_fingerprint_files='local-finalization',companion={k:v['commit'] for k,v in pins.items()},device='f9d82c2b3be6e389939aa3fb9094ac328827cbf7',submodules={"device/drivers/NativeTouchID":"efd6177d0dc3057c9be8e8e601cdad8f61c10648","device/drivers/Ath12kWifi":"247804bdb864f8ac7c7f3f105ed00954ebaae171","device/drivers/QcomCamera":"8d4d13150ff062154538525111593afec412b330","UniXNU/drivers/AppleKeyStoreState":"25b0619fcd700be9e3d0289c7a6b7404a6f69df5","UniXNU/drivers/RamBlock":"847e7207056bd9d2b93543b43cc272fdf6ebf57d","device/drivers/ShengUfs":"d9cdb02ce0f9a601224612cbbc791dc71c101801"},revision=os.environ['GITHUB_SHA'],profile='macos-27.3-26C5035r',ram=12,hardware_tested=False,bytes=len(data),payload=digest(data),ciphertext=digest(cipher),seed=digest((out/'runtime/data.dbr').read_bytes()),data_gib=210,files={f:digest(Path(f).read_bytes()) for f in ['device/drivers/ShengUfs/RootLayout.h','device/board.toml','device/package/SourceStorage.cpp']})
           (directory/'report.json').write_text(json.dumps(report,indent=2))
           assert {item.name for item in directory.iterdir()}=={'report.json','release-login.oaep','envelope.oaep','payload.gz.aes'}
           assert all(item.is_file() and not item.is_symlink() for item in directory.iterdir())
