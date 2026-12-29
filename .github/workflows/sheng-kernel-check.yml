@@ -1,0 +1,390 @@
+name: sheng CN306 dedicated storage build (12 GB)
+'on':
+  push:
+    branches: ['main']
+    paths: ['.github/workflows/sheng-kernel-check.yml']
+permissions:
+  contents: read
+jobs:
+  kernel:
+    if: github.event_name == 'push' && github.event.repository.visibility == 'public' && github.event.repository.private == false && github.run_attempt == '1' && github.repository == 'Thath22/sheng-cn306-dual-build' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 32
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      UNIXNU_PAGE_SIZE: '16384'
+      UNIXNU_GPU_BACKEND: native
+      SHENG_RAM_GB: '12'
+      UNIXNU_FIRMWARE_DEFINES: 'SHENG_RAM_GB=12'
+      WORK_DIR: UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos
+    steps:
+      - name: Verify host
+        run: test "$(uname -m)" = arm64
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: 4cc1f37b9bced1ab70f0079b0ad212f45c7523c2
+          path: device
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: e839161d2405ef2fcb4bea26ba72e6203aabc1bf
+          path: UniXNU
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/NativeMetal
+          ref: 6e484f522ef620d1fa93a58a32f3f27ea054b43e
+          path: NativeMetal
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: f8cd5789f33614fabee0901fbb512b050efbaa58
+          path: uefi-sheng
+          persist-credentials: false
+          submodules: false
+      - name: Prepare sheng driver sources and verify pinned firmware
+        run: |
+          set -eu
+          wifi="$PWD/device/drivers/Ath12kWifi"
+          if [ -f "$wifi/tools/fetch-sources.py" ] && [ ! -d "$wifi/deps/linux" ]; then
+            python3 "$wifi/tools/fetch-sources.py"
+          fi
+          python3 device/scripts/extract-files.py --device "$PWD/device"
+          python3 device/scripts/extract-files.py --device "$PWD/device" --check
+      - name: Check out upstream AppleKeyStoreState 25b0619
+        run: |
+          set -eu
+          driver=UniXNU/drivers/AppleKeyStoreState
+          test "$(git -C "$driver" rev-parse HEAD)" = "2051df32d057e101848fee7ed94020df1ddce129"
+          git -C "$driver" fetch --no-tags --depth=1 origin 25b0619fcd700be9e3d0289c7a6b7404a6f69df5
+          git -C "$driver" checkout --detach 25b0619fcd700be9e3d0289c7a6b7404a6f69df5
+          test "$(git -C "$driver" rev-parse HEAD)" = '25b0619fcd700be9e3d0289c7a6b7404a6f69df5'
+          git -C UniXNU add -- drivers/AppleKeyStoreState
+      - name: select Xcode
+        run: |
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode installation found under /Applications" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
+          DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
+
+      - name: tools
+        run: |
+          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
+          LLVM_PREFIX=$(brew --prefix llvm)
+          LLD_PREFIX=$(brew --prefix lld)
+          BISON_PREFIX=$(brew --prefix bison)
+          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
+          {
+            echo "$HOME/.cargo/bin"
+            echo "$BISON_PREFIX/bin"
+          } >> "$GITHUB_PATH"
+          TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
+          echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+          echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+
+          RUST_CHANNEL="stable"
+          if [ -f "NativeMetal/rust-toolchain.toml" ]; then
+            PARSED=$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          tc = tomllib.loads(Path('NativeMetal/rust-toolchain.toml').read_text()).get('toolchain', {})
+          print(tc.get('channel', 'stable'))
+          PY
+            )
+            [ -n "$PARSED" ] && RUST_CHANNEL="$PARSED"
+          fi
+          rustup toolchain install "$RUST_CHANNEL" --profile minimal --component rust-src
+          rustup default "$RUST_CHANNEL"
+
+          # Fail fast, naming the tool, before building.
+          ok=1
+          for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
+                   mformat mcopy ipsw unifdef zstd; do
+            command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+          done
+          for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            [ -x "$TOOLCHAIN_DIR/$t" ] || { echo "missing LLVM tool: $t"; ok=0; }
+          done
+          [ "$ok" = 1 ]
+      - name: Enforce dedicated macos storage and check pinned source hashes
+        run: |
+          set -eu
+          python3 -I -B - <<'PATCHCFG'
+          from pathlib import Path
+          import hashlib,subprocess
+          assert subprocess.check_output(['git','-C','device/drivers/ShengUfs','rev-parse','HEAD'],text=True).strip()=='d9cdb02ce0f9a601224612cbbc791dc71c101801'
+          def digest(x):return hashlib.sha256(x).hexdigest()
+          for name,(before,edits,after) in {'device/board.toml': ('e52c59548d0b791006b98d06860754c78d563582675cb22e31348a816250940b', [('"first_lba" = 3094592\n"last_lba" = 64007162\n', '"first_lba" = 66456320\n"last_lba" = 128584698\n')], 'ad96cb30d18bd2b2e40d7942161b23dd23e6eb3e1704f0b5252ef8d0f390c913'), 'device/package/SourceStorage.cpp': ('1e511e465830b835ae8d8bced0e1a64480fb97943f5b1616a159b9e6cdafb61d', [('  if (!native_ufs_part_find("userdata", &lun, &part, &partBlocks)) { printf("ufsbench: no userdata\\n"); return; }\n', '  if (!native_ufs_part_find("macos", &lun, &part, &partBlocks)) { printf("ufsbench: no macos\\n"); return; }\n'), ('  printf("ufsbench userdata lun=%u first=%llu blocks=%llu region=%llu+%llu\\n", lun, (unsigned long long)part,\n', '  printf("ufsbench macos lun=%u first=%llu blocks=%llu region=%llu+%llu\\n", lun, (unsigned long long)part,\n')], '4c1e24c4d406c840e7448d4a6b8a4654a54cf9c20d27f27d7f31b452663eb46a'), 'device/drivers/ShengUfs/RootLayout.h': ('a188e7886917d5b8e02f6e7dbab648f5b6ca798584557f1216f5abfcdde67ea9', [('  static const char wanted[] = "userdata";\n  bool found = false;\n  for (uint32_t index = 0; index < count; index++) {\n    const uint8_t *entry = gScratch + index * 128;\n    if (!rootEntryUsed (entry)) continue;\n    uint64_t entryFirst = le64 (entry + 32), entryLast = le64 (entry + 40);\n    if (entryFirst < first || entryLast < entryFirst || entryLast > last) {\n      *why = "GPT partition bounds";\n      return false;\n    }\n    for (uint32_t prior = 0; prior < index; ++prior) {\n      const uint8_t *other = gScratch + prior * 128;\n      if (rootEntryUsed (other) && entryFirst <= le64 (other + 40) && le64 (other + 32) <= entryLast) {\n        *why = "GPT partition overlap";\n        return false;\n      }\n    }\n    bool match = true;\n    for (unsigned c = 0; c < sizeof (wanted); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {\n        match = false;\n        break;\n      }\n    }\n    if (match) {\n      if (found) {\n        *why = "duplicate userdata partition";\n        return false;\n      }\n      layout->userdataFirst = le64 (entry + 32);\n      layout->userdataLast = le64 (entry + 40);\n      found = true;\n    }\n  }\n  if (!found || layout->userdataLast < layout->userdataFirst) {\n    *why = "no userdata partition";\n    return false;\n  }\n', '  static const char wantedMacos[] = "macos";\n  static const char wantedUserdata[] = "userdata";\n  bool foundMacos = false, foundUserdata = false;\n  uint64_t macosFirst = 0, macosLast = 0;\n  for (uint32_t index = 0; index < count; index++) {\n    const uint8_t *entry = gScratch + index * 128;\n    if (!rootEntryUsed (entry)) continue;\n    uint64_t entryFirst = le64 (entry + 32), entryLast = le64 (entry + 40);\n    if (entryFirst < first || entryLast < entryFirst || entryLast > last) {\n      *why = "GPT partition bounds";\n      return false;\n    }\n    for (uint32_t prior = 0; prior < index; ++prior) {\n      const uint8_t *other = gScratch + prior * 128;\n      if (rootEntryUsed (other) && entryFirst <= le64 (other + 40) && le64 (other + 32) <= entryLast) {\n        *why = "GPT partition overlap";\n        return false;\n      }\n    }\n    bool matchMacos = true, matchUserdata = true;\n    for (unsigned c = 0; c < sizeof (wantedMacos); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedMacos[c]) || entry[57 + 2 * c] != 0) {\n        matchMacos = false;\n        break;\n      }\n    }\n    for (unsigned c = 0; c < sizeof (wantedUserdata); c++) {\n      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedUserdata[c]) || entry[57 + 2 * c] != 0) {\n        matchUserdata = false;\n        break;\n      }\n    }\n    if (matchMacos) {\n      if (foundMacos) {\n        *why = "duplicate macos partition";\n        return false;\n      }\n      macosFirst = entryFirst;\n      macosLast = entryLast;\n      foundMacos = true;\n    }\n    if (matchUserdata) {\n      if (foundUserdata) {\n        *why = "duplicate userdata partition";\n        return false;\n      }\n      foundUserdata = true;\n    }\n  }\n  if (!foundMacos || !foundUserdata) {\n    *why = "dedicated macos and Android userdata required";\n    return false;\n  }\n  layout->userdataFirst = macosFirst;\n  layout->userdataLast = macosLast;\n  if (layout->userdataLast < layout->userdataFirst) {\n    *why = "invalid root partition range";\n    return false;\n  }\n')], '2f3ad466e91e48e82235676316148fba0e7714de55f0729099d71a22ea4a4b00')}.items():
+              path=Path(name)
+              raw=path.read_bytes()
+              assert digest(raw)==before
+              text=raw.decode()
+              for old,new in edits:
+                  assert text.count(old)==1
+                  text=text.replace(old,new)
+              assert digest(text.encode())==after
+              path.write_bytes(text.encode())
+              print(name,'verified',after)
+          PATCHCFG
+      - name: Build fresh persistent 210 GiB macOS Data and 12 GB payload
+        run: |
+          set -eu
+          python3 -I -B - <<'LAB'
+          """Cloud runner only. Single public CI job with a new recipient key and fresh test data."""
+          from pathlib import Path
+          import os,sys,subprocess,shutil,re,secrets,tomllib,json,hashlib
+          assert __debug__ and os.environ.get('GITHUB_ACTIONS')=='true'
+          assert os.environ.get('GITHUB_REPOSITORY','').lower()=='thath22/sheng-cn306-dual-build'
+          root=Path.cwd()
+          out=root/os.environ['WORK_DIR']
+          assert not out.exists() or not (out/'runtime').exists()
+          assert not (root/'UniXNU/unixnu.local.toml').exists()
+          assert not (root/'device/unixnu.local.toml').exists()
+          for k in ('UNIXNU_LAB_USER','UNIXNU_LAB_PASSWORD','UNIXNU_UNIQUE_CHIP_ID','UNIXNU_DATA_GIB','UNIXNU_DATA_RAMDISK'):
+              if k in os.environ: raise SystemExit('Unexpected runtime input')
+          doc=tomllib.loads((root/'device/board.toml').read_text())
+          p=doc['os_overrides']['macos-27.3-26C5035r']
+          assert subprocess.check_output(['git','-C','UniXNU/drivers/RamBlock','rev-parse','HEAD'],text=True).strip()=='847e7207056bd9d2b93543b43cc272fdf6ebf57d'
+          assert doc['userdata']==dict(first_lba=66456320,last_lba=128584698,lba_bytes=4096)
+          assert p['payload']['adt'].get('persistent_data',doc['payload']['adt']['persistent_data']) is True
+          runtime=p['payload']['runtime']
+          assert runtime['skip_setup'] is True and runtime['data_gib']==210
+          assert runtime['data_seed_tool']=='scripts/make-macos-data-seed.py'
+          line=p['payload']['kernel_args']
+          assert all(s in line for s in ['log=1','data-persist=2','aks-keybag=1','native-ufs-root=1'])
+          assert not any(a.startswith(('data-reset','setup=','autoreset','sheng-volatile-lab')) for a in line)
+          assert (root/'UniXNU/profiles/os/macos-27.3-26C5035r/profile.toml').read_text().find('https://updates.cdn-apple.com/')!=-1
+          assert Path('/usr/bin/sudo').is_file()
+          print('Clean runner verified. Free GiB:',shutil.disk_usage(root).free//2**30,flush=True)
+          lab_pass=secrets.token_hex(8)
+          print('::add-mask::'+lab_pass,flush=True)
+          tmp=Path(os.environ['RUNNER_TEMP'])
+          pub=tmp/'recipient.pub'
+          pub.write_text("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA4VqQa80VXzJlcoaqH4BQ\nWRZcSo1TPfRXy0C4vY/gyJMFeytDrqPIYwT+9y3EbdlPj9py0ie1Sr5FwbwwxUNo\nRgVcWKO6IhuEAtnBXbAlfQb/cr47unfvjvkP+F2b6DH1oFcGKv4KI9x1htrNDOdN\nEX3dNURrhgF7Jjekw1f+PGCRhFNpfxkg8OXW80jWjKtnlihmTuGhk2cRJvaE/5XU\nLhb4BXP9cYYwkRZUYcJO5BfKhJhnw42ZXDvPbujOE5wEVBJuq0lc61eq9SfH5y6m\ntE074glybhey+TfxBn1SsU9Jt3wDrIZdDmjF2soWsrOxPCfp8ve/7gq3XFw7caJh\nwLeORoF4Vf1AHIU4FdjuBYlxmGXcyas1ZrRwylCv8QUQlYeIe3pxlIgjHrxoN9/P\nN0OONMw0kEui3pinf1r02pRG6w06OCgOEC+2vIf8WQg5dEceFSz2NqhA2zhLsruX\n23REdNk14vABq6iEXPTDUqRhJZZNkGGp1+l+R2Wur/XJAgMBAAE=\n-----END PUBLIC KEY-----\n")
+          openssl=Path(subprocess.check_output(['brew','--prefix','openssl@3'],text=True).strip())/'bin/openssl'
+          sealed=subprocess.check_output([str(openssl),'pkeyutl','-encrypt','-pubin','-inkey',str(pub),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256','-pkeyopt','rsa_mgf1_md:sha256'],input=lab_pass.encode())
+          assert len(sealed)==384
+          (tmp/'release-login.oaep').write_bytes(sealed)
+          env=dict(os.environ,UNIXNU_LAB_USER='unixnu',UNIXNU_LAB_PASSWORD=lab_pass,UNIXNU_DATA_GIB='210',UNIXNU_UNIQUE_CHIP_ID=secrets.token_hex(4),PYTHONUNBUFFERED='1')
+          cmd=['bash','scripts/package.sh','--os','macos','--page-size','16k','--ram','12gb','--gpu-backend','native','--unixnu',str(root/'UniXNU'),'--uefi',str(root/'uefi-sheng'),'--init-data']
+          proc=subprocess.Popen(cmd,cwd=root/'device',env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace')
+          # No raw build logs, no identifiers. Print only predefined status labels and error categories.
+          tags=['step deps','step preflight','step patches','step build','step pack','step verify','ipsw: OS','ipsw: KernelCache','make-macos-data-seed.py','template files copied','runtime: Data UUID','kernel: prelink','firmware:','build-arm-driver.py RamBlock','build-arm-driver.py AppleKeyStoreState','payload:','boot.img']
+          errors=['timed out','HTTP Error 403','HTTP Error 404','HTTP Error 429','HTTP Error 502','HTTP Error 503','No space left','permission denied','operation not permitted','not found','hdiutil:','authentication error','no data seed','failed','missing','mismatch','not a git repository','fatal error','unsupported','too large','exceed','undefined symbol','unsupported kernel argument','error:','bad CPU','No such file','not installed','no module named','not recognized','refuse','invalid','sha256','cannot populate','exit status','gitlink','uncommitted','dirty','not clean']
+          seen=set();recent=[];unresolved=set();link_failure=False
+          for ln in proc.stdout:
+              if 'undefined symbol' in ln.lower(): link_failure=True
+              if link_failure:
+                  # Only static source symbol names with known project prefixes. No paths, call arguments, user input or raw output.
+                  for item in re.findall(r'"_((?:native_aks_|native_keyevents_|sheng_|native_ufs_|native_sheng_|native_adreno_)[A-Za-z0-9_]{1,80})", referenced from:',ln):
+                      if len(unresolved)<12:unresolved.add(item)
+              for tag in tags:
+                  if tag in ln and tag not in seen:
+                      seen.add(tag);print('Phase:',tag,flush=True)
+              # Report public build source line locations only.
+              m=re.search(r'File "[^"]*/([A-Za-z0-9._-]+\.py)", line ([0-9]+)',ln)
+              if m:recent.append(m[1]+'#'+m[2])
+              for tag in errors:
+                  if tag.lower() in ln.lower():recent.append(tag)
+              recent=recent[-14:]
+          code=proc.wait()
+          if code:
+              print('Unresolved public symbols:',sorted(unresolved))
+              print('Build classification:',recent)
+              print('Template exists:',(out/'runtime/data.dbr').is_file(),'runtime ready:',(out/'runtime/inputs.json').is_file(),'kernel ready:',(out/'kernel/kernel.macho').is_file(),'payload ready:',(out/'payload/payload.json').is_file())
+              raise SystemExit(code)
+          print('Packaging completed.')
+          directory=root/'sealed-output'
+          directory.mkdir()
+          shutil.copy(tmp/'release-login.oaep',directory/'release-login.oaep')
+          img=out/'payload/payload.img'
+          assert img.stat().st_size in (256<<20,512<<20)
+          import gzip
+          digest=lambda value:hashlib.sha256(value).hexdigest()
+          data=img.read_bytes()
+          key=secrets.token_bytes(32)
+          iv=secrets.token_bytes(16)
+          sec=subprocess.check_output([str(openssl),'pkeyutl','-encrypt','-pubin','-inkey',str(pub),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256','-pkeyopt','rsa_mgf1_md:sha256'],input=key+iv)
+          cipher=subprocess.check_output([str(openssl),'enc','-aes-256-cbc','-e','-K',key.hex(),'-iv',iv.hex()],input=gzip.compress(data,compresslevel=4,mtime=0))
+          (directory/'envelope.oaep').write_bytes(sec)
+          (directory/'payload.gz.aes').write_bytes(cipher)
+          assert len(sec)==384 and len(cipher)>30<<20
+          report=dict(revision=os.environ['GITHUB_SHA'],profile='macos-27.3-26C5035r',ram=12,hardware_tested=False,bytes=len(data),payload=digest(data),ciphertext=digest(cipher),seed=digest((out/'runtime/data.dbr').read_bytes()),data_gib=210,files={f:digest(Path(f).read_bytes()) for f in ['device/drivers/ShengUfs/RootLayout.h','device/board.toml','device/package/SourceStorage.cpp']})
+          (directory/'report.json').write_text(json.dumps(report,indent=2))
+          assert {item.name for item in directory.iterdir()}=={'report.json','release-login.oaep','envelope.oaep','payload.gz.aes'}
+          assert all(item.is_file() and not item.is_symlink() for item in directory.iterdir())
+          print('Sealed payload package prepared',len(cipher))
+          LAB
+      - name: Keep only sealed payload and checksums for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-12gb-cn306-dedicated-storage
+          path: |
+            sealed-output/report.json
+            sealed-output/envelope.oaep
+            sealed-output/release-login.oaep
+            sealed-output/payload.gz.aes
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+# License for adapted build steps and source excerpts
+# Copyright (c) 2026, NativeKeyStoreEvents contributors. All rights reserved.
+# Copyright (c) 2026, UniXNU contributors. All rights reserved.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice,
+#    this list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# Subject to the terms and conditions of this license, each copyright holder
+# and contributor hereby grants to those receiving rights under this license
+# a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+# (except for failure to satisfy the conditions of this license) patent
+# license to make, have made, use, offer to sell, sell, import, and otherwise
+# transfer this software, where such license applies only to those patent
+# claims, already acquired or hereafter acquired, licensable by such copyright
+# holder or contributor that are necessarily infringed by:
+#
+# (a) their Contribution(s) (the licensed copyrights of copyright holders and
+#     non-copyrightable additions of contributors, in source or binary form)
+#     alone; or
+#
+# (b) combination of their Contribution(s) with the work of authorship to
+#     which such Contribution(s) was added by such copyright holder or
+#     contributor, if, at the time the Contribution is added, such addition
+#     causes such combination to be necessarily infringed. The patent license
+#     shall not apply to any other combinations which include the
+#     Contribution.
+#
+# Except as expressly stated above, no rights or licenses from any copyright
+# holder or contributor is granted under this license, whether expressly, by
+# implication, estoppel or otherwise.
+#
+# DISCLAIMER
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+
+# RamBlock-LICENSE
+# Copyright (c) 2026, UniXNU contributors. All rights reserved.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice,
+#    this list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# Subject to the terms and conditions of this license, each copyright holder
+# and contributor hereby grants to those receiving rights under this license
+# a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+# (except for failure to satisfy the conditions of this license) patent
+# license to make, have made, use, offer to sell, sell, import, and otherwise
+# transfer this software, where such license applies only to those patent
+# claims, already acquired or hereafter acquired, licensable by such copyright
+# holder or contributor that are necessarily infringed by:
+#
+# (a) their Contribution(s) (the licensed copyrights of copyright holders and
+#     non-copyrightable additions of contributors, in source or binary form)
+#     alone; or
+#
+# (b) combination of their Contribution(s) with the work of authorship to
+#     which such Contribution(s) was added by such copyright holder or
+#     contributor, if, at the time the Contribution is added, such addition
+#     causes such combination to be necessarily infringed. The patent license
+#     shall not apply to any other combinations which include the
+#     Contribution.
+#
+# Except as expressly stated above, no rights or licenses from any copyright
+# holder or contributor is granted under this license, whether expressly, by
+# implication, estoppel or otherwise.
+#
+# DISCLAIMER
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+
+# ShengUfs-LICENSE
+# BSD 2-Clause License
+#
+# Copyright (c) 2026, blu-sharky
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice, this
+#    list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
