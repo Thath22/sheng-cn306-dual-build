@@ -8,12 +8,14 @@ permissions:
 jobs:
   kernel:
     if: github.event_name == 'push' && github.event.repository.visibility == 'public' && github.event.repository.private == false && github.run_attempt == '1' && github.repository == 'Thath22/sheng-cn306-dual-build' && github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 105
     defaults:
       run:
         shell: bash
     env:
+      NO_PROXY: '*'
+      no_proxy: '*'
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       UNIXNU_PAGE_SIZE: '16384'
@@ -29,6 +31,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Check the build host before requesting the volume
+        run: |
+          set -eu
+          python3 -I -B -c "import sys,shutil,tomllib; print(sys.version); print('Free GiB',shutil.disk_usage('.').free // 2**30); assert sys.version_info >= (3,11)"
+          df -h .
       - name: Establish one-time encrypted volume selection
         id: exchange
         run: |

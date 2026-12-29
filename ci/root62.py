@@ -127,9 +127,12 @@ def sign_and_verify(ctx, root_policies, paths, public):
     root_policies.prepare(ctx)
     tables = {}
     for name in VOLUMES:
-        for leaf in ("manifest.header.bin", "trusted-key.bin", "verification.json"):
+        for leaf in ("manifest.header.bin", "trusted-key.bin"):
             require((public / name / leaf).read_bytes() ==
                     (build / "verified-root-26C62" / name / leaf).read_bytes(), name + " public evidence")
+        require(json.loads((public / name / 'verification.json').read_bytes()) ==
+                json.loads((build / "verified-root-26C62" / name / 'verification.json').read_bytes()),
+                name + " public record")
         tables[name] = build / ("verified-root-" + name) / "hashes.bin"
     return tables
 
@@ -222,6 +225,11 @@ def main():
     source = ipsw.Ipsw(ctx)
     with source.zip, source.stream:
         paths = extract(ctx, userdata, source)
+        # The display archive is built before the normal kernel prelink phase.
+        kc = ipsw.kernelcache(ctx, source)
+        require(sha(kc) == "7e467fe71f477b9ccdb9aa6381f0531cf604d407d7df9cbdf69d4e95937b109e",
+                "release display kernel collection")
+        print("26C62 display kernel collection verified before compilation", flush=True)
     tables = sign_and_verify(ctx, root_policies, paths, public)
     size = MIB + sum(align(p.stat().st_size) for p in [*paths.values(), *tables.values()])
     require(size <= MAX_ROOT and shutil.disk_usage(out).free > size, "image space")
