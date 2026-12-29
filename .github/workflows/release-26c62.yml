@@ -15,7 +15,6 @@ jobs:
         shell: bash
     env:
       NO_PROXY: '*'
-      no_proxy: '*'
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       UNIXNU_PAGE_SIZE: '16384'
