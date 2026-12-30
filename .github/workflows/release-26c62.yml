@@ -96,7 +96,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Receive encrypted installation volume selector
+      - name: Receive the encrypted volume selector for this run (15 minute window)
         env:
           READ_ONLY_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/seal/bin/python" -I -B ci/handshake.py receive'
